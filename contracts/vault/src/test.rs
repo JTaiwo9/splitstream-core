@@ -14,7 +14,7 @@ use soroban_sdk::{
 };
 
 use crate::errors::SplitStreamError;
-use crate::merkle::{hash_pair, leaf_hash, verify_proof};
+use crate::merkle::{hash_pair, leaf_hash, verify_proof, MAX_PROOF_LEN};
 use crate::sweep::SWEEP_TIMELOCK_SECS;
 use crate::types::{
     CHALLENGE_WINDOW_SECS, EVENT_DEPOSIT, EVENT_DUST_SINK_CONFIGURED,
@@ -317,6 +317,62 @@ mod merkle_tests {
         let (root, claims) = build_manifest(&env, &[(a.clone(), 100)]);
         assert_eq!(root, leaf_hash(&env, &a, 100));
         assert!(claims[0].2.is_empty());
+    }
+
+    #[test]
+    fn proof_length_is_capped_at_max_proof_len() {
+        let env = Env::default();
+        let leaf = BytesN::from_array(&env, &[0x01; 32]);
+        let sibling = BytesN::from_array(&env, &[0x02; 32]);
+
+        // A chain of exactly MAX_PROOF_LEN siblings is accepted: build its
+        // root with the same sorted-pair convention and verify it.
+        let mut proof = Vec::new(&env);
+        let mut root = leaf.clone();
+        for _ in 0..MAX_PROOF_LEN {
+            proof.push_back(sibling.clone());
+            root = hash_pair(&env, &root, &sibling);
+        }
+        assert!(verify_proof(&env, &leaf, &proof, &root));
+
+        // One sibling over the cap is rejected before any hashing happens.
+        proof.push_back(sibling.clone());
+        assert!(!verify_proof(&env, &leaf, &proof, &root));
+    }
+
+    #[test]
+    fn claim_rejects_proof_longer_than_max_proof_len() {
+        let t = setup();
+        let (root, claims) = build_manifest(&t.env, &[(t.admin.clone(), 100)]);
+        t.client().post_cycle_root(&1, &root, &100);
+        t.env.ledger().set_timestamp(CHALLENGE_WINDOW_SECS);
+
+        // Exactly MAX_PROOF_LEN elements passes the cap and fails verification
+        // on content (not on length).
+        let mut at_cap = Vec::new(&t.env);
+        for _ in 0..MAX_PROOF_LEN {
+            at_cap.push_back(BytesN::from_array(&t.env, &[0xAB; 32]));
+        }
+        assert_eq!(
+            t.client()
+                .try_credit_claim(&t.admin, &1, &100, &at_cap),
+            Err(Ok(SplitStreamError::InvalidProof))
+        );
+
+        // MAX_PROOF_LEN + 1 elements is rejected with InvalidProof before the
+        // hashing loop.
+        let mut over_cap = at_cap.clone();
+        over_cap.push_back(BytesN::from_array(&t.env, &[0xAB; 32]));
+        assert_eq!(
+            t.client()
+                .try_credit_claim(&t.admin, &1, &100, &over_cap),
+            Err(Ok(SplitStreamError::InvalidProof))
+        );
+
+        // A valid proof still works after the rejected attempts.
+        t.client()
+            .credit_claim(&t.admin, &1, &100, proof_for(&claims, &t.admin));
+        assert_eq!(t.client().get_balance(&t.admin), 100);
     }
 }
 mod challenge_window {

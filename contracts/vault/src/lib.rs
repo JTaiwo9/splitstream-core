@@ -45,6 +45,7 @@ mod test;
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, MuxedAddress, Symbol, Vec};
 
 pub use crate::errors::SplitStreamError;
+pub use crate::merkle::MAX_PROOF_LEN;
 use crate::types::*;
 pub use crate::types::{ClaimContext, CycleInfo, SweepRequestData, VestingData};
 

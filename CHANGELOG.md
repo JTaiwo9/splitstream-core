@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Merkle proofs are length-capped.** `MAX_PROOF_LEN = 32` (siblings, covering
+  up to `2^32` leaves) is exported from `merkle.rs` and re-exported at the crate
+  root for SDK clients to mirror. `credit_claim` rejects longer proofs with
+  `InvalidProof` before hashing, and `verify_proof` refuses them before its
+  loop, so an oversized vector can no longer burn the invocation budget. The
+  frozen leaf format and sorted-pair hashing are unchanged.
 - **Sweeps are capped at free funds.** `execute_sweep` now rejects any amount
   above `balance(vault) - CreditedTotal - VestingReserved` with the new
   `InsufficientFreeFunds` (18) error. Previously a 72-hour timelock only delayed
