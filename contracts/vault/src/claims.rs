@@ -4,7 +4,7 @@
 use soroban_sdk::{Address, BytesN, Env, MuxedAddress, Symbol, Vec};
 
 use crate::errors::SplitStreamError;
-use crate::merkle;
+use crate::merkle::{self, MAX_PROOF_LEN};
 use crate::storage;
 use crate::types::{CHALLENGE_WINDOW_SECS, EVENT_CLAIM_CREDITED, EVENT_WITHDRAWN};
 
@@ -41,6 +41,13 @@ pub(crate) fn credit_claim(
 
     if storage::get_cycle_claimed(env, cycle_id, contributor) {
         return Err(SplitStreamError::AlreadyClaimed);
+    }
+
+    // Cheap length gate before any hashing: an oversized proof can never be
+    // valid for a tree of at most 2^32 leaves, and rejecting it up front keeps
+    // a caller from burning ledger budget in the proof-hashing loop.
+    if proof.len() > MAX_PROOF_LEN {
+        return Err(SplitStreamError::InvalidProof);
     }
 
     let leaf = merkle::leaf_hash(env, contributor, amount);

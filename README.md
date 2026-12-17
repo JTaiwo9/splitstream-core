@@ -142,7 +142,7 @@ line, so an admin sweep can never strand a claim the vault already owes. See
 | `deposit(from, amount)` | from | Pulls `amount` of the token into the vault. |
 | `post_cycle_root(cycle_id, root, total_amount)` | oracle | Posts a payout-manifest root; one post per cycle. |
 | `challenge_and_replace_root(cycle_id, new_root, new_total_amount)` | admin | Replaces the root within the dispute window (once). |
-| `credit_claim(contributor, cycle_id, amount, proof)` | contributor | Verifies the Merkle proof and credits the claimable balance. |
+| `credit_claim(contributor, cycle_id, amount, proof)` | contributor | Verifies the Merkle proof (at most `MAX_PROOF_LEN = 32` siblings) and credits the claimable balance. |
 | `withdraw(contributor)` | contributor | Pays out the claimable balance (checks-effects-interactions). |
 | `configure_fixed_shares(shares)` | admin | Sets the bps split list (must sum to 10_000). |
 | `distribute_fixed(amount)` | oracle | Credits each recipient `amount * bps / 10_000`. |

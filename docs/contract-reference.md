@@ -16,7 +16,7 @@ through `Events::publish` with a topic tuple and a data payload; the payload is
 | `deposit` | `from` | `from: Address, amount: i128` | Pulls `amount` of the token from `from` into the vault. Rejects `amount <= 0` with `InvalidAmount`. | `deposit(from, amount)` |
 | `post_cycle_root` | oracle | `cycle_id: u64, root: BytesN<32>, total_amount: i128` | Posts a cycle's manifest root. One post per cycle; rejects a repeat with `CycleAlreadyPosted`. Starts the challenge window at the current ledger timestamp. | `cycle_posted(cycle_id, root, total_amount)` |
 | `challenge_and_replace_root` | admin | `cycle_id: u64, new_root: BytesN<32>, new_total_amount: i128` | Replaces a cycle root once, inside the 24h window. Preserves `posted_at`. See [protocol mechanics](protocol-mechanics.md#the-challenge-window). | `cycle_root_replaced(cycle_id, new_root, new_total_amount)` |
-| `credit_claim` | contributor | `contributor: Address, cycle_id: u64, amount: i128, proof: Vec<BytesN<32>>` | Verifies the Merkle proof against the current root and credits the pull-payment balance. Rejects claims before the window closes, double claims, bad proofs, and cumulative claims above the cycle's `total_amount` (`CycleTotalExceeded`). Sets `claims_started`, locking the root. Bumps instance TTL. | `claim_credited(contributor, cycle_id, amount)` |
+| `credit_claim` | contributor | `contributor: Address, cycle_id: u64, amount: i128, proof: Vec<BytesN<32>>` | Verifies the Merkle proof against the current root and credits the pull-payment balance. Rejects claims before the window closes, double claims, proofs longer than `MAX_PROOF_LEN` (32 siblings — checked before hashing), bad proofs, and cumulative claims above the cycle's `total_amount` (`CycleTotalExceeded`). Sets `claims_started`, locking the root. Bumps instance TTL. | `claim_credited(contributor, cycle_id, amount)` |
 | `withdraw` | contributor | `contributor: Address` | Pays out the full claimable balance. Zeroes the stored balance and drops the `CreditedTotal` liability before the token transfer (checks-effects-interactions). Rejects an empty balance with `InsufficientBalance`. Bumps instance TTL. | `withdrawn(contributor, balance)` |
 | `configure_fixed_shares` | admin | `shares: Vec<(Address, u32)>` | Validates and stores the basis-point share list. Rejects a sum other than 10 000 with `InvalidShareTotal`. Bumps instance TTL. | `fixed_shares_configured(shares)`; data payload is the share list, topic is the bare symbol |
 | `distribute_fixed` | oracle | `amount: i128` | Credits each recipient `amount * bps / 10_000`. Rejects `amount <= 0` with `InvalidAmount`. Empty share list is a no-op. Bumps instance TTL. | `fixed_distributed(address, share)` once per recipient |
@@ -76,6 +76,14 @@ Notes:
   `CycleClaimedTotal(cycle_id)`: cumulative claims may not exceed
   `total_amount`, so a root whose leaves sum higher than the posted total cannot
   over-pay.
+- **Merkle proof length cap.** `merkle::MAX_PROOF_LEN = 32` (also re-exported
+  at the crate root as `MAX_PROOF_LEN`) is the maximum number of sibling hashes
+  `credit_claim` accepts — 32 levels cover a tree of up to 2^32 (~4.29 billion)
+  leaves. The check is `proof.len() > MAX_PROOF_LEN`: an `O(1)` length test that
+  returns `InvalidProof` (7) **before** any leaf hashing or proof-hashing loop,
+  so an oversized vector cannot burn ledger budget for free. `verify_proof`
+  applies the same length gate defensively and returns `false`. SDK clients that
+  build proofs off-chain should mirror this constant.
 - Instance TTL is bumped by every state-changing function: `initialize`,
   `deposit`, `post_cycle_root`, `challenge_and_replace_root`, `credit_claim`,
   `withdraw`, `configure_fixed_shares`, `distribute_fixed`,
@@ -213,7 +221,7 @@ TTL additions:
 | 4 | `CycleAlreadyPosted` | A root already exists for this cycle id. | Use a new cycle id. | Maintainer |
 | 5 | `CycleNotFound` | No cycle exists for this id. | Check the cycle id or wait for posting. | Client |
 | 6 | `AlreadyClaimed` | Contributor already claimed for this cycle. | Do not claim again. | Client |
-| 7 | `InvalidProof` | Proof does not match the stored root or leaf encoding. | Rebuild the proof from the current manifest. | Client |
+| 7 | `InvalidProof` | Proof does not match the stored root, exceeds `MAX_PROOF_LEN` (32), or leaf encoding is wrong. | Rebuild the proof from the current manifest. | Client |
 | 8 | `InsufficientBalance` | No claimable balance to withdraw. | Claim first or check `get_balance`. | Client |
 | 9 | `InvalidShareTotal` | Fixed shares do not sum to 10,000 bps. | Fix the share list. | Maintainer |
 | 10 | `SweepNotReady` | 72h sweep timelock has not elapsed. | Wait until `requested_at + 259_200`. | Maintainer |

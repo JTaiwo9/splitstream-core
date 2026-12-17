@@ -14,7 +14,7 @@ use soroban_sdk::{
 };
 
 use crate::errors::SplitStreamError;
-use crate::merkle::{hash_pair, leaf_hash, verify_proof};
+use crate::merkle::{hash_pair, leaf_hash, verify_proof, MAX_PROOF_LEN};
 use crate::sweep::SWEEP_TIMELOCK_SECS;
 use crate::types::{CHALLENGE_WINDOW_SECS, EVENT_DEPOSIT};
 use crate::{SplitStreamVault, SplitStreamVaultClient};
@@ -315,6 +315,50 @@ mod merkle_tests {
         let (root, claims) = build_manifest(&env, &[(a.clone(), 100)]);
         assert_eq!(root, leaf_hash(&env, &a, 100));
         assert!(claims[0].2.is_empty());
+    }
+
+    #[test]
+    fn proof_longer_than_max_is_rejected() {
+        let env = Env::default();
+        let a = Address::generate(&env);
+        let (root, claims) = build_manifest(&env, &[(a.clone(), 100)]);
+        let leaf = leaf_hash(&env, &a, 100);
+        assert!(verify_proof(&env, &leaf, proof_for(&claims, &a), &root));
+
+        // Exactly MAX_PROOF_LEN passes the length gate (then fails to verify
+        // against this tiny root); one more sibling is rejected outright.
+        let mut proof: Vec<BytesN<32>> = Vec::new(&env);
+        for _ in 0..MAX_PROOF_LEN {
+            proof.push_back(BytesN::from_array(&env, &[0x11; 32]));
+        }
+        assert!(!verify_proof(&env, &leaf, &proof, &root));
+        proof.push_back(BytesN::from_array(&env, &[0x22; 32]));
+        assert_eq!(proof.len(), MAX_PROOF_LEN + 1);
+        assert!(!verify_proof(&env, &leaf, &proof, &root));
+    }
+
+    #[test]
+    fn credit_claim_rejects_proof_longer_than_max() {
+        let t = setup();
+        let (root, claims) = build_manifest(&t.env, &[(t.admin.clone(), 100)]);
+        t.client().post_cycle_root(&1, &root, &100);
+        t.env.ledger().set_timestamp(CHALLENGE_WINDOW_SECS);
+
+        let mut oversized: Vec<BytesN<32>> = Vec::new(&t.env);
+        for _ in 0..=MAX_PROOF_LEN {
+            oversized.push_back(BytesN::from_array(&t.env, &[0x11; 32]));
+        }
+        assert_eq!(oversized.len(), MAX_PROOF_LEN + 1);
+        assert_eq!(
+            t.client()
+                .try_credit_claim(&t.admin, &1, &100, &oversized),
+            Err(Ok(SplitStreamError::InvalidProof))
+        );
+
+        // The same contributor can still claim with the real proof.
+        t.client()
+            .credit_claim(&t.admin, &1, &100, proof_for(&claims, &t.admin));
+        assert_eq!(t.client().get_balance(&t.admin), 100);
     }
 }
 mod challenge_window {
