@@ -84,15 +84,28 @@ both balances are credited liabilities.
 
 **Three recipients with truncation.** Shares `3_333`, `3_333` and `3_334` bps,
 amount `100` stroops. Payouts are `100 * 3_333 / 10_000 = 33`, `33` and
-`100 * 3_334 / 10_000 = 33`. Credited total is `99`; dust is `1` stroop, which
-stays in the vault and is not credited to anyone. If the vault held `100` and
-had no other liabilities, `get_available_funds` is `100 - 99 = 1` — the dust is
-sweepable free funds.
+`100 * 3_334 / 10_000 = 33`. Credited total is `99`; dust is `1` stroop. If no
+dust sink is configured the dust stays in the vault and is not credited to
+anyone: if the vault held `100` and had no other liabilities,
+`get_available_funds` is `100 - 99 = 1` — the dust is sweepable free funds.
+
+**Optional dust sink.** `set_dust_sink(Some(sink))` (admin auth; clears with
+`None`; rejects the vault's own address with `InvalidAmount`) makes the next
+`distribute_fixed` or `admin_distribute_fixed` credit the integer-division
+remainder to the sink's pull-payment `Balance` instead of leaving it free in
+the vault. The remainder is credited through the same `add_balance` path as
+recipients and emits `fixed_distributed(sink, remainder)`, so **because the dust
+is credited, `get_total_credited` increases by the dust sent to the sink** (and
+the liability reserved against sweeps grows by the same amount). The sink then
+withdraws it with `withdraw`. Setting `None` restores the original behaviour:
+dust stays free in the vault and `get_total_credited` is unaffected.
 
 In both examples the formula is applied independently to each recipient. The
 earlier `50/30/20` example with amount `9` credits `4`, `2` and `1` (dust `2` in
-the vault). Dust is never redistributed; distribute larger amounts or accept
-that the remainder accumulates in the vault.
+the vault). Dust is never redistributed among the share recipients; without a
+sink the remainder accumulates in the vault as free funds, so either distribute
+larger amounts, configure a dust sink, or accept that the remainder stays in
+the vault.
 
 ## Vesting math
 

@@ -218,8 +218,16 @@ impl SplitStreamVault {
         fixed_split::configure_fixed_shares(&env, &shares)
     }
 
+    /// Configure (or clear, with `None`) the dust sink that receives
+    /// fixed-split integer-division remainders (admin-gated).
+    pub fn set_dust_sink(env: Env, sink: Option<Address>) -> Result<(), SplitStreamError> {
+        fixed_split::set_dust_sink(&env, sink)
+    }
+
     /// Distribute `amount` to fixed-share recipients (oracle-gated — the
-    /// cycle-automated trigger).
+    /// cycle-automated trigger). When a dust sink is configured, the
+    /// integer-division remainder is credited to it instead of staying free in
+    /// the vault.
     pub fn distribute_fixed(env: Env, amount: i128) -> Result<(), SplitStreamError> {
         fixed_split::distribute_fixed(&env, amount)
     }

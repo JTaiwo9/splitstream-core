@@ -6,7 +6,7 @@ renumbered.
 
 ## Public functions
 
-23 public functions: 14 state-changing, 9 read-only views. Events are emitted
+25 public functions: 15 state-changing, 10 read-only views. Events are emitted
 through `Events::publish` with a topic tuple and a data payload; the payload is
 `()` unless noted.
 
@@ -19,8 +19,9 @@ through `Events::publish` with a topic tuple and a data payload; the payload is
 | `credit_claim` | contributor | `contributor: Address, cycle_id: u64, amount: i128, proof: Vec<BytesN<32>>` | Verifies the Merkle proof against the current root and credits the pull-payment balance. Rejects claims before the window closes, double claims, bad proofs, and cumulative claims above the cycle's `total_amount` (`CycleTotalExceeded`). Sets `claims_started`, locking the root. Bumps instance TTL. | `claim_credited(contributor, cycle_id, amount)` |
 | `withdraw` | contributor | `contributor: Address` | Pays out the full claimable balance. Zeroes the stored balance and drops the `CreditedTotal` liability before the token transfer (checks-effects-interactions). Rejects an empty balance with `InsufficientBalance`. Bumps instance TTL. | `withdrawn(contributor, balance)` |
 | `configure_fixed_shares` | admin | `shares: Vec<(Address, u32)>` | Validates and stores the basis-point share list. Rejects a sum other than 10 000 with `InvalidShareTotal`. Bumps instance TTL. | `fixed_shares_configured(shares)`; data payload is the share list, topic is the bare symbol |
-| `distribute_fixed` | oracle | `amount: i128` | Credits each recipient `amount * bps / 10_000`. Rejects `amount <= 0` with `InvalidAmount`. Empty share list is a no-op. Bumps instance TTL. | `fixed_distributed(address, share)` once per recipient |
-| `admin_distribute_fixed` | admin | `amount: i128` | Same body, event and errors as `distribute_fixed`; only the authorization differs. Bumps instance TTL. | `fixed_distributed(address, share)` once per recipient |
+| `set_dust_sink` | admin | `sink: Option<Address>` | Configures (`Some`) or clears (`None`) the dust sink for fixed-split remainders. Rejects the vault's own address with `InvalidAmount`. Stores `DustSink` in persistent storage (removed on `None`) and bumps instance TTL. | `dust_sink_configured(sink)`; data payload is `Option<Address>`, topic is the bare symbol |
+| `distribute_fixed` | oracle | `amount: i128` | Credits each recipient `amount * bps / 10_000`. Rejects `amount <= 0` with `InvalidAmount`. Empty share list is a no-op. When a dust sink is configured, the integer-division remainder is credited to the sink's pull-payment balance (increasing `get_total_credited` by the dust). Bumps instance TTL. | `fixed_distributed(address, share)` once per recipient, plus once for the sink with the remainder when it is non-zero and a sink is set |
+| `admin_distribute_fixed` | admin | `amount: i128` | Same body, event and errors as `distribute_fixed`; only the authorization differs. Bumps instance TTL. | `fixed_distributed(address, share)` once per recipient, plus once for the sink with the remainder when it is non-zero and a sink is set |
 | `create_vesting` | admin | `contributor: Address, total: i128, duration_ledgers: u32` | Creates or re-creates a linear schedule, preserving any already-claimed amount. Rejects `total <= 0`, `duration_ledgers == 0`, or a `total` below the already-claimed amount with `InvalidAmount`. Adjusts `VestingReserved` by the change in outstanding liability. Bumps instance TTL. | `vesting_created(contributor, total, duration_ledgers)` |
 | `claim_vested` | contributor | `contributor: Address` → `i128` | Transfers the newly vested amount directly, decreasing `VestingReserved` by the same amount. The formula is `vested = total * min(sequence - start_ledger, duration_ledgers) / duration_ledgers` with truncation toward zero; it pays directly, not into the pull-payment balance. Returns the amount claimed; `0` means nothing new has vested and is not an error. Bumps instance TTL. | `vested_claimed(contributor, claimable)`; none when the amount is 0 |
 | `request_sweep` | admin | `to: Address, amount: i128` | Registers or overwrites a sweep request, starting the 72h timelock. Rejects `amount <= 0` with `InvalidAmount`. Bumps instance TTL. | `sweep_requested(to, amount)` |
@@ -51,7 +52,8 @@ payload is `()`. The table matches the event snapshot tests in `test.rs`.
 | `claim_credited` | `contributor, cycle_id, amount` | none | `credit_claim` |
 | `withdrawn` | `contributor, balance` | none | `withdraw` |
 | `fixed_shares_configured` | none | `shares` (share list) | `configure_fixed_shares` |
-| `fixed_distributed` | `address, share` | none | `distribute_fixed`, `admin_distribute_fixed` |
+| `fixed_distributed` | `address, share` | none | `distribute_fixed`, `admin_distribute_fixed` (also emitted for the dust sink with the remainder) |
+| `dust_sink_configured` | none | `sink` (`Option<Address>`) | `set_dust_sink` |
 | `vesting_created` | `contributor, total, duration_ledgers` | none | `create_vesting` |
 | `vested_claimed` | `contributor, claimable` | none | `claim_vested` (only when amount > 0) |
 | `sweep_requested` | `to, amount` | none | `request_sweep` |
@@ -78,7 +80,7 @@ Notes:
   over-pay.
 - Instance TTL is bumped by every state-changing function: `initialize`,
   `deposit`, `post_cycle_root`, `challenge_and_replace_root`, `credit_claim`,
-  `withdraw`, `configure_fixed_shares`, `distribute_fixed`,
+  `withdraw`, `configure_fixed_shares`, `set_dust_sink`, `distribute_fixed`,
   `admin_distribute_fixed`, `create_vesting`, `claim_vested`, `request_sweep`,
   `execute_sweep`, `cancel_sweep`. A lapsed instance makes every entry point
   unreachable, including reads, so no hot path may skip the bump.
@@ -95,6 +97,7 @@ site uses the constant. Topic strings are frozen ABI:
 `EVENT_INITIALIZED`, `EVENT_DEPOSIT`, `EVENT_CYCLE_POSTED`,
 `EVENT_CYCLE_ROOT_REPLACED`, `EVENT_CLAIM_CREDITED`, `EVENT_WITHDRAWN`,
 `EVENT_FIXED_SHARES_CONFIGURED`, `EVENT_FIXED_DISTRIBUTED`,
+`EVENT_DUST_SINK_CONFIGURED`,
 `EVENT_VESTING_CREATED`, `EVENT_VESTED_CLAIMED`, `EVENT_SWEEP_REQUESTED`,
 `EVENT_SWEEP_EXECUTED`, `EVENT_SWEEP_CANCELLED`.
 
@@ -171,6 +174,7 @@ pub enum DataKey {
     FixedShares,                  // persistent
     Vesting(Address),             // persistent
     SweepRequest,                 // persistent
+    DustSink,                     // persistent
 }
 ```
 
@@ -246,6 +250,7 @@ and discriminant in `contracts/vault/src/errors.rs`.
 | `FixedShares` | persistent | `configure_fixed_shares` | `PERSISTENT_TTL_LEDGERS` |
 | `Vesting(Address)` | persistent | `create_vesting`, `claim_vested` | `PERSISTENT_TTL_LEDGERS` |
 | `SweepRequest` | persistent | `request_sweep` | `PERSISTENT_TTL_LEDGERS` |
+| `DustSink` | persistent | `set_dust_sink` | `PERSISTENT_TTL_LEDGERS` |
 
 `SweepRequest` is persistent because the 72-hour timelock is longer than the
 temporary-storage maximum TTL (~17,280 ledgers, about one day on Mainnet). The

@@ -34,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Configurable fixed-split dust sink: the admin-gated `set_dust_sink`
+  (`Some(address)` / `None`) emits `dust_sink_configured`, rejects the vault's
+  own address with `InvalidAmount`, and stores the sink in persistent
+  `DustSink`. When set, `distribute_fixed` / `admin_distribute_fixed` credit the
+  integer-division remainder to the sink's pull-payment balance (so
+  `get_total_credited` rises by the credited dust and the sink withdraws it with
+  `withdraw`); when unset, dust stays free in the vault unchanged.
 - Redeployed the hardened contract to Testnet at
   `CB456KGXH4233BHW5BUEJMN6OJ4ZMWMPP3OXJU5HVQ2T2F7A7XHWLTAT` (admin
   `GDTEFWNE6KIWYKU4GIVINPIIQ26E2ZMNCHCQOHFUIEFV3E4UJWVROB54`, oracle

@@ -47,6 +47,8 @@ pub enum DataKey {
     Vesting(Address),
     /// Pending sweep request — persistent storage (see module docs).
     SweepRequest,
+    /// Optional fixed-split dust sink address — persistent storage.
+    DustSink,
 }
 
 /// TTL target for the contract instance and code, in ledgers (~1 year at 5s).
@@ -307,6 +309,24 @@ pub fn set_sweep_request(env: &Env, request: &SweepRequestData) {
         .persistent()
         .set(&DataKey::SweepRequest, request);
     bump_persistent(env, &DataKey::SweepRequest);
+}
+
+/// The configured dust sink for fixed-split remainders, or `None` when unset.
+pub fn get_dust_sink(env: &Env) -> Option<Address> {
+    env.storage().persistent().get(&DataKey::DustSink)
+}
+
+/// Store (or clear) the dust sink; extends the entry TTL when written.
+pub fn set_dust_sink(env: &Env, sink: Option<&Address>) {
+    match sink {
+        Some(address) => {
+            env.storage().persistent().set(&DataKey::DustSink, address);
+            bump_persistent(env, &DataKey::DustSink);
+        }
+        None => {
+            env.storage().persistent().remove(&DataKey::DustSink);
+        }
+    }
 }
 
 /// Clear any pending sweep request; returns true if one existed.

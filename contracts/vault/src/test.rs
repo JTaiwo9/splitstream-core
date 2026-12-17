@@ -16,7 +16,9 @@ use soroban_sdk::{
 use crate::errors::SplitStreamError;
 use crate::merkle::{hash_pair, leaf_hash, verify_proof};
 use crate::sweep::SWEEP_TIMELOCK_SECS;
-use crate::types::{CHALLENGE_WINDOW_SECS, EVENT_DEPOSIT};
+use crate::types::{
+    CHALLENGE_WINDOW_SECS, EVENT_DEPOSIT, EVENT_DUST_SINK_CONFIGURED,
+};
 use crate::{SplitStreamVault, SplitStreamVaultClient};
 
 /// Test fixture: an initialized vault backed by a mintable SAC.
@@ -708,6 +710,135 @@ mod fixed_vesting_sweep {
             Err(Ok(SplitStreamError::InvalidAmount))
         );
     }
+
+    #[test]
+    fn dust_sink_receives_fixed_split_remainder() {
+        let t = setup();
+        fund_vault(&t, 100);
+        let sink = Address::generate(&t.env);
+        let shares = vec![
+            &t.env,
+            (t.admin.clone(), 3_333_u32),
+            (t.oracle.clone(), 3_333_u32),
+            (t.contract_id.clone(), 3_334_u32),
+        ];
+        t.client().configure_fixed_shares(&shares);
+        t.client().set_dust_sink(&Some(sink.clone()));
+        t.client().distribute_fixed(&100);
+
+        assert_eq!(t.client().get_balance(&t.admin), 33);
+        assert_eq!(t.client().get_balance(&t.oracle), 33);
+        assert_eq!(t.client().get_balance(&t.contract_id), 33);
+        // 33 + 33 + 33 = 99 credited to recipients; the 1 stroop remainder is
+        // credited to the sink's pull-payment balance.
+        assert_eq!(t.client().get_balance(&sink), 1);
+        assert_eq!(t.client().get_total_credited(), 100);
+        assert_eq!(t.client().get_available_funds(), 0);
+
+        // The sink withdraws like any other credited recipient.
+        t.client().withdraw(&sink);
+        assert_eq!(t.token_balance(&sink), 1);
+        assert_eq!(t.client().get_total_credited(), 99);
+    }
+
+    #[test]
+    fn dust_sink_unset_leaves_remainder_in_vault() {
+        let t = setup();
+        fund_vault(&t, 100);
+        let shares = vec![
+            &t.env,
+            (t.admin.clone(), 3_333_u32),
+            (t.oracle.clone(), 3_333_u32),
+            (t.contract_id.clone(), 3_334_u32),
+        ];
+        t.client().configure_fixed_shares(&shares);
+        t.client().distribute_fixed(&100);
+
+        // No sink configured: current behaviour is unchanged — the dust stays
+        // free in the vault and never touches CreditedTotal.
+        assert_eq!(t.client().get_total_credited(), 99);
+        assert_eq!(t.client().get_available_funds(), 1);
+    }
+
+    #[test]
+    fn dust_sink_exact_split_credits_nothing() {
+        let t = setup();
+        let sink = Address::generate(&t.env);
+        let shares = vec![
+            &t.env,
+            (t.admin.clone(), 6_000_u32),
+            (t.oracle.clone(), 4_000_u32),
+        ];
+        t.client().configure_fixed_shares(&shares);
+        t.client().set_dust_sink(&Some(sink.clone()));
+        t.client().distribute_fixed(&1_000);
+
+        assert_eq!(t.client().get_balance(&t.admin), 600);
+        assert_eq!(t.client().get_balance(&t.oracle), 400);
+        assert_eq!(t.client().get_balance(&sink), 0);
+        assert_eq!(t.client().get_total_credited(), 1_000);
+    }
+
+    #[test]
+    fn dust_sink_rejects_vault_address_and_can_be_cleared() {
+        let t = setup();
+        assert_eq!(
+            t.client().try_set_dust_sink(&Some(t.contract_id.clone())),
+            Err(Ok(SplitStreamError::InvalidAmount))
+        );
+
+        let sink = Address::generate(&t.env);
+        let third = Address::generate(&t.env);
+        let shares = vec![
+            &t.env,
+            (t.admin.clone(), 3_333_u32),
+            (t.oracle.clone(), 3_333_u32),
+            (third, 3_334_u32),
+        ];
+        t.client().configure_fixed_shares(&shares);
+        t.client().set_dust_sink(&Some(sink.clone()));
+        t.client().set_dust_sink(&None);
+        t.client().distribute_fixed(&100);
+
+        // Clearing restores the unset behaviour.
+        assert_eq!(t.client().get_balance(&sink), 0);
+        assert_eq!(t.client().get_total_credited(), 99);
+    }
+
+    #[test]
+    fn set_dust_sink_emits_event() {
+        let t = setup();
+        let sink = Address::generate(&t.env);
+        t.client().set_dust_sink(&Some(sink.clone()));
+
+        let expected_payload: Val = Some(sink.clone()).into_val(&t.env);
+        assert_eq!(
+            t.env.events().all().filter_by_contract(&t.contract_id),
+            vec![
+                &t.env,
+                (
+                    t.contract_id.clone(),
+                    (Symbol::new(&t.env, EVENT_DUST_SINK_CONFIGURED),).into_val(&t.env),
+                    expected_payload,
+                )
+            ]
+        );
+
+        // Clearing also emits the event, with a `None` payload.
+        t.client().set_dust_sink(&None);
+        let expected_payload: Val = Option::<Address>::None.into_val(&t.env);
+        assert_eq!(
+            t.env.events().all().filter_by_contract(&t.contract_id),
+            vec![
+                &t.env,
+                (
+                    t.contract_id.clone(),
+                    (Symbol::new(&t.env, EVENT_DUST_SINK_CONFIGURED),).into_val(&t.env),
+                    expected_payload,
+                )
+            ]
+        );
+    }
 }
 mod solvency {
     use super::*;
@@ -954,6 +1085,22 @@ mod auth {
     }
 
     #[test]
+    fn set_dust_sink_requires_admin_not_oracle() {
+        let (env, client, admin, oracle) = auth_env();
+        let contract_id = client.address.clone();
+        let sink = Address::generate(&env);
+        let args: Vec<Val> = (Some(sink.clone()),).into_val(&env);
+
+        // Oracle's auth must not authorize the admin-gated setter.
+        mock_one(&env, &contract_id, &oracle, "set_dust_sink", args.clone());
+        assert!(client.try_set_dust_sink(&Some(sink.clone())).is_err());
+
+        // Admin's auth authorizes it.
+        mock_one(&env, &contract_id, &admin, "set_dust_sink", args);
+        client.set_dust_sink(&Some(sink));
+    }
+
+    #[test]
     fn credit_claim_requires_the_contributor() {
         let (env, client, admin, oracle) = auth_env();
         let contract_id = client.address.clone();
@@ -1039,6 +1186,8 @@ mod cycle_root_and_ttl {
 
         let shares = vec![&t.env, (t.admin.clone(), 10_000_u32)];
         client.configure_fixed_shares(&shares);
+        assert!(ttl() >= INSTANCE_TTL_LEDGERS);
+        client.set_dust_sink(&Some(t.oracle.clone()));
         assert!(ttl() >= INSTANCE_TTL_LEDGERS);
         client.distribute_fixed(&100);
         assert!(ttl() >= INSTANCE_TTL_LEDGERS);
