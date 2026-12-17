@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Side-by-side comparison of the three settlement strategies (Merkle-proof
+  claims, fixed basis-point waterfalls, linear vesting streams) in
+  [protocol mechanics](docs/protocol-mechanics.md#side-by-side-comparison):
+  trigger, auth, timing, pull vs push, liability counter and failure modes,
+  plus a "choose this when" paragraph per strategy, linked from the
+  [introduction](docs/introduction.md).
 - Composite claim-status view `get_claim_status(contributor, cycle_id)`
   returning `ClaimStatus { cycle_posted, claimed, credited_amount, claims_open,
   deadline }` in one read-only call (no TTL bump, no event). An unposted cycle
