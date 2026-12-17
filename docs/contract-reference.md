@@ -6,7 +6,7 @@ renumbered.
 
 ## Public functions
 
-25 public functions: 15 state-changing, 10 read-only views. Events are emitted
+26 public functions: 15 state-changing, 11 read-only views. Events are emitted
 through `Events::publish` with a topic tuple and a data payload; the payload is
 `()` unless noted.
 
@@ -32,6 +32,7 @@ through `Events::publish` with a topic tuple and a data payload; the payload is
 | `get_cycle_root` | none | `cycle_id: u64` → `Option<BytesN<32>>` | Stored Merkle root, or `None` when unposted. Matches `get_cycle_info().root` before and after replacement. | — |
 | `has_claimed` | none | `cycle_id: u64, contributor: Address` → `bool` | Whether this contributor has claimed for this cycle. | — |
 | `get_claim_context` | none | `cycle_id: u64, contributor: Address` → `ClaimContext` | Single-snapshot read: `root`, `total_amount`, `posted_at`, `claims_open`, `claimed`, `balance`. No writes and no TTL bump. | — |
+| `get_claim_status` | none | `contributor: Address, cycle_id: u64` → `ClaimStatus` | Composite read-only claim view: `cycle_posted`, `claimed`, `credited_amount` (the contributor's pull-payment balance, same as `get_balance`), `claims_open` and `deadline` (`posted_at + 86_400`). An unposted cycle reports `cycle_posted = false`, `claims_open = false`, `deadline = 0`. No writes, no TTL bump and no event. | — |
 | `get_vesting` | none | `contributor: Address` → `Option<VestingData>` | `total`, `claimed`, `start_ledger`, `duration_ledgers`. | — |
 | `get_fixed_shares` | none | — → `Vec<(Address, u32)>` | The configured split list; empty when never configured. | — |
 | `get_total_credited` | none | — → `i128` | Sum of every contributor's outstanding pull-payment balance. | — |
@@ -108,6 +109,12 @@ site uses the constant. Topic strings are frozen ABI:
 `EVENT_DUST_SINK_CONFIGURED`,
 `EVENT_VESTING_CREATED`, `EVENT_VESTED_CLAIMED`, `EVENT_SWEEP_REQUESTED`,
 `EVENT_SWEEP_EXECUTED`, `EVENT_SWEEP_CANCELLED`.
+
+Example client check: `get_claim_status(contributor, cycle_id)` returns the
+claimer's whole state — `cycle_posted`, `claimed`, `credited_amount`,
+`claims_open` and `deadline` — in one simulation, replacing the separate
+`has_claimed`, `get_balance` and `get_cycle_info` calls. An unposted cycle is
+explicit (`cycle_posted = false`, `deadline = 0`) rather than an error.
 
 Example client check: `get_claim_context(1, contributor)` returns `root`,
 `claims_open`, `claimed` and `balance` in one simulation. Before this view a

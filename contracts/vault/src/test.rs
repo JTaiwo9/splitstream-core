@@ -19,7 +19,7 @@ use crate::sweep::SWEEP_TIMELOCK_SECS;
 use crate::types::{
     CHALLENGE_WINDOW_SECS, EVENT_DEPOSIT, EVENT_DUST_SINK_CONFIGURED,
 };
-use crate::{SplitStreamVault, SplitStreamVaultClient};
+use crate::{ClaimStatus, SplitStreamVault, SplitStreamVaultClient};
 
 /// Test fixture: an initialized vault backed by a mintable SAC.
 ///
@@ -375,6 +375,107 @@ mod merkle_tests {
         assert_eq!(t.client().get_balance(&t.admin), 100);
     }
 }
+mod claim_status {
+    use super::*;
+
+    #[test]
+    fn unposted_cycle_reports_explicit_empty_status() {
+        let t = setup();
+        assert_eq!(
+            t.client().get_claim_status(&t.admin, &7),
+            ClaimStatus {
+                cycle_posted: false,
+                claimed: false,
+                credited_amount: 0,
+                claims_open: false,
+                deadline: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn closed_open_and_claimed_states_match_cycle_info() {
+        let t = setup();
+        let posted_at = 1_000_000_u64;
+        let (root, claims) = build_manifest(&t.env, &[(t.admin.clone(), 100)]);
+        t.env.ledger().set_timestamp(posted_at);
+        t.client().post_cycle_root(&1, &root, &100);
+
+        // Closed: one second before the 24h challenge window elapses.
+        t.env
+            .ledger()
+            .set_timestamp(posted_at + CHALLENGE_WINDOW_SECS - 1);
+        assert_eq!(
+            t.client().get_claim_status(&t.admin, &1),
+            ClaimStatus {
+                cycle_posted: true,
+                claimed: false,
+                credited_amount: 0,
+                claims_open: false,
+                deadline: posted_at + CHALLENGE_WINDOW_SECS,
+            }
+        );
+
+        // Open: exactly at the window boundary.
+        t.env
+            .ledger()
+            .set_timestamp(posted_at + CHALLENGE_WINDOW_SECS);
+        let status = t.client().get_claim_status(&t.admin, &1);
+        assert!(status.cycle_posted);
+        assert!(status.claims_open);
+        assert!(!status.claimed);
+        assert_eq!(status.credited_amount, 0);
+        assert_eq!(status.deadline, posted_at + CHALLENGE_WINDOW_SECS);
+
+        // Claimed: flag and credited amount reflect the credit.
+        t.client()
+            .credit_claim(&t.admin, &1, &100, proof_for(&claims, &t.admin));
+        assert_eq!(
+            t.client().get_claim_status(&t.admin, &1),
+            ClaimStatus {
+                cycle_posted: true,
+                claimed: true,
+                credited_amount: 100,
+                claims_open: true,
+                deadline: posted_at + CHALLENGE_WINDOW_SECS,
+            }
+        );
+
+        // Another contributor sees the same cycle state without the claim.
+        let other = Address::generate(&t.env);
+        let status = t.client().get_claim_status(&other, &1);
+        assert!(status.cycle_posted);
+        assert!(status.claims_open);
+        assert!(!status.claimed);
+        assert_eq!(status.credited_amount, 0);
+    }
+
+    #[test]
+    fn get_claim_status_is_read_only() {
+        let t = setup();
+        let (root, _) = build_manifest(&t.env, &[(t.admin.clone(), 100)]);
+        t.client().post_cycle_root(&1, &root, &100);
+        let ttl = || {
+            t.env
+                .as_contract(&t.contract_id, || t.env.storage().instance().get_ttl())
+        };
+        let ttl_before = ttl();
+
+        t.env.ledger().set_timestamp(CHALLENGE_WINDOW_SECS);
+        let _status = t.client().get_claim_status(&t.admin, &1);
+
+        // No TTL bump and no event: the view only reads storage.
+        assert_eq!(ttl(), ttl_before);
+        assert!(t
+            .env
+            .events()
+            .all()
+            .filter_by_contract(&t.contract_id)
+            .events()
+            .is_empty());
+    }
+}
+
 mod challenge_window {
     use super::*;
 

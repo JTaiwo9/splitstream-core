@@ -47,7 +47,7 @@ use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, MuxedAddr
 pub use crate::errors::SplitStreamError;
 pub use crate::merkle::MAX_PROOF_LEN;
 use crate::types::*;
-pub use crate::types::{ClaimContext, CycleInfo, SweepRequestData, VestingData};
+pub use crate::types::{ClaimContext, ClaimStatus, CycleInfo, SweepRequestData, VestingData};
 
 /// The SplitStream payout vault.
 #[contract]
@@ -320,6 +320,35 @@ impl SplitStreamVault {
             claims_open,
             claimed: storage::get_cycle_claimed(&env, cycle_id, &contributor),
             balance: storage::get_balance(&env, &contributor),
+        }
+    }
+
+    /// Composite claim snapshot for one contributor and cycle: whether the
+    /// cycle is posted, whether this contributor already claimed, their
+    /// credited amount (pull-payment balance), whether claims are open and the
+    /// deadline (`posted_at + CHALLENGE_WINDOW_SECS`). An unposted cycle is
+    /// reported explicitly as `cycle_posted = false`, `claims_open = false`
+    /// and `deadline = 0`. Read-only: no storage writes, no TTL bump and no
+    /// event.
+    pub fn get_claim_status(env: Env, contributor: Address, cycle_id: u64) -> ClaimStatus {
+        let info = storage::get_cycle_info(&env, cycle_id);
+        let (cycle_posted, claims_open, deadline) = match info {
+            Some(c) => {
+                let elapsed = env.ledger().timestamp().saturating_sub(c.posted_at);
+                (
+                    true,
+                    elapsed >= types::CHALLENGE_WINDOW_SECS,
+                    c.posted_at.saturating_add(types::CHALLENGE_WINDOW_SECS),
+                )
+            }
+            None => (false, false, 0),
+        };
+        ClaimStatus {
+            cycle_posted,
+            claimed: storage::get_cycle_claimed(&env, cycle_id, &contributor),
+            credited_amount: storage::get_balance(&env, &contributor),
+            claims_open,
+            deadline,
         }
     }
 

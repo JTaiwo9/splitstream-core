@@ -91,3 +91,26 @@ pub struct ClaimContext {
     /// Contributor's current pull-payment balance.
     pub balance: i128,
 }
+
+/// Composite claim-status snapshot for one contributor and one cycle.
+///
+/// Combines the three calls a claimer previously needed — `has_claimed`,
+/// `get_balance` and `get_cycle_info` — into a single read-only view with no
+/// storage writes, no TTL bump and no event.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ClaimStatus {
+    /// True once a cycle root has been posted for this cycle id; `false` is
+    /// the explicit unposted (`None`-like) state.
+    pub cycle_posted: bool,
+    /// Whether this contributor already claimed for this cycle.
+    pub claimed: bool,
+    /// Contributor's credited amount: their current pull-payment balance
+    /// (`get_balance`), i.e. everything credited and not yet withdrawn.
+    pub credited_amount: i128,
+    /// Whether claims are open right now under the challenge-window rule.
+    pub claims_open: bool,
+    /// Timestamp at which claims open (`posted_at + CHALLENGE_WINDOW_SECS`);
+    /// `0` when the cycle is unposted.
+    pub deadline: u64,
+}
