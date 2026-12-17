@@ -8,6 +8,7 @@ Terms match the contract code and reference exactly.
 | **Root** | 32-byte Merkle root of a cycle's payout manifest. | [Contract reference](contract-reference.md#public-functions) |
 | **Manifest** | Off-chain list of `(contributor, amount)` entries for a cycle. | [Protocol mechanics](protocol-mechanics.md) |
 | **Challenge window** | 24-hour period after `posted_at` before claims open. | [Protocol mechanics](protocol-mechanics.md#the-challenge-window) |
+| **ClaimStatus** | Composite claim view: `claimed`, `credited`, `claims_open`, `deadline`; `None` when unposted. | [Contract reference](contract-reference.md#public-functions) |
 | **Sweep** | Admin transfer of free vault funds subject to a 72-hour timelock. | [For maintainers](for-maintainers.md#the-sweep-mechanism) |
 | **Pull-payment balance** | Credited amount a contributor withdraws themselves. | [Contract reference](contract-reference.md#public-functions) |
 | **Fixed shares** | Basis-point split list summing to exactly 10,000 bps. | [Protocol mechanics](protocol-mechanics.md) |

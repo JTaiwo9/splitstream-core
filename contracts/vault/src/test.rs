@@ -923,6 +923,96 @@ mod dust_sink {
     }
 }
 
+mod claim_status {
+    use super::*;
+    use crate::types::ClaimStatus;
+
+    #[test]
+    fn claim_status_covers_unposted_closed_open_and_claimed_states() {
+        let t = setup();
+        let client = t.client();
+        let contributor = t.admin.clone();
+        let cycle_id = 1_u64;
+
+        // Unposted: explicit None.
+        assert_eq!(client.get_claim_status(&contributor, &cycle_id), None);
+
+        let (root, claims) = build_manifest(&t.env, &[(contributor.clone(), 100)]);
+        t.env.ledger().set_timestamp(1_000_000);
+        client.post_cycle_root(&cycle_id, &root, &100);
+        let deadline = 1_000_000 + CHALLENGE_WINDOW_SECS;
+
+        // Posted, claims still closed: one second before the deadline.
+        t.env.ledger().set_timestamp(deadline - 1);
+        assert_eq!(
+            client.get_claim_status(&contributor, &cycle_id),
+            Some(ClaimStatus {
+                claimed: false,
+                credited: 0,
+                claims_open: false,
+                deadline,
+            })
+        );
+
+        // Open at exactly the deadline.
+        t.env.ledger().set_timestamp(deadline);
+        assert_eq!(
+            client.get_claim_status(&contributor, &cycle_id),
+            Some(ClaimStatus {
+                claimed: false,
+                credited: 0,
+                claims_open: true,
+                deadline,
+            })
+        );
+
+        // Claimed: flag and credited amount reflect the claim.
+        client.credit_claim(
+            &contributor,
+            &cycle_id,
+            &100,
+            proof_for(&claims, &contributor),
+        );
+        assert_eq!(
+            client.get_claim_status(&contributor, &cycle_id),
+            Some(ClaimStatus {
+                claimed: true,
+                credited: 100,
+                claims_open: true,
+                deadline,
+            })
+        );
+    }
+
+    #[test]
+    fn claim_status_is_read_only_without_ttl_bump_or_event() {
+        let t = setup();
+        let client = t.client();
+        let contributor = t.admin.clone();
+        let (root, _claims) = build_manifest(&t.env, &[(contributor.clone(), 100)]);
+        t.env.ledger().set_timestamp(1_000_000);
+        client.post_cycle_root(&1, &root, &100);
+        t.env
+            .ledger()
+            .set_timestamp(1_000_000 + CHALLENGE_WINDOW_SECS);
+
+        let ttl_before = t
+            .env
+            .as_contract(&t.contract_id, || t.env.storage().instance().get_ttl());
+        assert!(client.get_claim_status(&contributor, &1).is_some());
+        let ttl_after = t
+            .env
+            .as_contract(&t.contract_id, || t.env.storage().instance().get_ttl());
+        assert_eq!(ttl_before, ttl_after);
+
+        // Read-only view: no contract event is emitted.
+        assert_eq!(
+            t.env.events().all().filter_by_contract(&t.contract_id),
+            vec![&t.env]
+        );
+    }
+}
+
 mod solvency {
     use super::*;
     #[test]

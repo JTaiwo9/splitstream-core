@@ -154,6 +154,7 @@ line, so an admin sweep can never strand a claim the vault already owes. See
 | `execute_sweep()` | admin | Executes the sweep once the timelock has elapsed. |
 | `cancel_sweep()` | admin | Clears a pending sweep request (idempotent). |
 | `get_balance(contributor)` / `get_cycle_info(cycle_id)` / `has_claimed(cycle_id, contributor)` / `get_vesting(contributor)` / `get_fixed_shares()` | — | Read-only views. |
+| `get_claim_status(contributor, cycle_id)` | — | One-call claim state (`claimed`, `credited`, `claims_open`, `deadline`), or `None` for an unposted cycle. |
 | `get_total_credited()` / `get_vesting_reserved()` | — | Outstanding liabilities: credited balances and unvested schedule remaining. |
 | `get_available_funds()` | — | Tokens the vault holds above its liabilities — the maximum a sweep can move. |
 
@@ -187,7 +188,7 @@ the address above.
 contracts/vault/src/
 ├── lib.rs         # #[contract] + #[contractimpl] entry points
 ├── storage.rs     # DataKey enum + typed get/set helpers with TTL bumps
-├── types.rs       # CycleInfo, VestingData, SweepRequestData
+├── types.rs       # CycleInfo, ClaimContext, ClaimStatus, VestingData
 ├── errors.rs      # #[contracterror] SplitStreamError
 ├── merkle.rs      # leaf hashing + sorted-pair proof verification
 ├── claims.rs      # credit_claim, withdraw

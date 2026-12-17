@@ -17,7 +17,9 @@ rest happen elsewhere.
 5. **`credit_claim(contributor, cycle_id, amount, proof)`** — the contributor
    proves their `(address, amount)` against the stored root. Contributor auth.
    On success the amount is credited to a pull-payment balance and the root is
-   locked forever.
+   locked forever. Before claiming, `get_claim_status(contributor, cycle_id)`
+   returns `None` (unposted) or `{ claimed, credited, claims_open, deadline }`
+   in one read-only call.
 6. **`withdraw(contributor)`** — the contributor's full balance is transferred
    to them. Contributor auth.
 

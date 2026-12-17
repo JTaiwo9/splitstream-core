@@ -6,7 +6,7 @@ renumbered.
 
 ## Public functions
 
-25 public functions: 15 state-changing, 10 read-only views. Events are emitted
+26 public functions: 15 state-changing, 11 read-only views. Events are emitted
 through `Events::publish` with a topic tuple and a data payload; the payload is
 `()` unless noted.
 | Function | Auth | Parameters | Behavior | Event |
@@ -31,6 +31,7 @@ through `Events::publish` with a topic tuple and a data payload; the payload is
 | `get_cycle_root` | none | `cycle_id: u64` → `Option<BytesN<32>>` | Stored Merkle root, or `None` when unposted. Matches `get_cycle_info().root` before and after replacement. | — |
 | `has_claimed` | none | `cycle_id: u64, contributor: Address` → `bool` | Whether this contributor has claimed for this cycle. | — |
 | `get_claim_context` | none | `cycle_id: u64, contributor: Address` → `ClaimContext` | Single-snapshot read: `root`, `total_amount`, `posted_at`, `claims_open`, `claimed`, `balance`. No writes and no TTL bump. | — |
+| `get_claim_status` | none | `contributor: Address, cycle_id: u64` → `Option<ClaimStatus>` | Composite claim state in one call: `None` when the cycle is unposted; otherwise `ClaimStatus { claimed, credited, claims_open, deadline }`. `credited` is the contributor's pull-payment balance and `deadline` is `posted_at + CHALLENGE_WINDOW_SECS` (86 400). Read-only: no writes, no TTL bump, no event. | — |
 | `get_vesting` | none | `contributor: Address` → `Option<VestingData>` | `total`, `claimed`, `start_ledger`, `duration_ledgers`. | — |
 | `get_fixed_shares` | none | — → `Vec<(Address, u32)>` | The configured split list; empty when never configured. | — |
 | `get_total_credited` | none | — → `i128` | Sum of every contributor's outstanding pull-payment balance. | — |
@@ -114,6 +115,14 @@ Example client check: `get_claim_context(1, contributor)` returns `root`,
 `claims_open`, `claimed` and `balance` in one simulation. Before this view a
 client needed separate calls to `get_cycle_info`, `has_claimed` and
 `get_balance`; after, one call returns the same snapshot.
+
+`get_claim_status(contributor, 1)` is the narrower cycle-status view: it returns
+`None` while cycle `1` is unposted, and once posted returns a `ClaimStatus`
+with `claimed`, `credited` (the same value as `get_balance(contributor)`),
+`claims_open` (true once `elapsed >= 86_400` seconds since `posted_at`) and
+`deadline` (`posted_at + 86_400`, the timestamp claims open). It replaces the
+`has_claimed` + `get_balance` + `get_cycle_info` round trip and is strictly
+read-only: no storage writes, no TTL bump and no event.
 
 ## Errors
 

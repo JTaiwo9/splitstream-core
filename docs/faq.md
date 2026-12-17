@@ -23,8 +23,8 @@
 
 ## Integrators
 
-16. **How do I read claim eligibility in one call?** Use the read-only views in the [contract reference](contract-reference.md#public-functions).
+16. **How do I read claim eligibility in one call?** Use `get_claim_status(contributor, cycle_id)` — `None` until the cycle is posted, then `claimed`, `credited`, `claims_open` and `deadline` in one read-only call. See the [contract reference](contract-reference.md#public-functions).
 17. **Which event topics are frozen?** All event topic names in the [contract reference](contract-reference.md#public-functions). See the [event schema](contract-reference.md#event-schema-for-indexers).
 18. **How is a leaf hash built?** `sha256(contributor.to_xdr(env) ++ amount.to_xdr(env))` with sorted-pair siblings. See [CONTRIBUTING.md](../CONTRIBUTING.md#merkle-leaf-format--frozen).
-19. **What is the claim deadline?** `posted_at + 86_400`. See `get_cycle_info`.
+19. **What is the claim deadline?** `posted_at + 86_400`, returned as `ClaimStatus.deadline` by `get_claim_status` and visible via `get_cycle_info`.
 20. **Can I compute payout shares off-chain?** Yes: `share = amount * bps / 10_000`, truncated per recipient. See [fixed splits](protocol-mechanics.md#worked-example-fixed-splits-and-dust).

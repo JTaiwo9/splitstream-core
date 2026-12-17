@@ -91,3 +91,20 @@ pub struct ClaimContext {
     /// Contributor's current pull-payment balance.
     pub balance: i128,
 }
+
+/// Composite claim state for one contributor and cycle, returned by
+/// `get_claim_status`. Absent (`None`) when the cycle has not been posted.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ClaimStatus {
+    /// Whether this contributor has already claimed for this cycle.
+    pub claimed: bool,
+    /// Contributor's current pull-payment balance (the credited amount).
+    pub credited: i128,
+    /// Whether claims are open right now under the challenge-window rule.
+    pub claims_open: bool,
+    /// Timestamp at which the challenge window closes and claims open
+    /// (`posted_at + CHALLENGE_WINDOW_SECS`); `0` never appears because
+    /// unposted cycles return `None`.
+    pub deadline: u64,
+}
