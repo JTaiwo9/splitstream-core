@@ -11,6 +11,7 @@ Terms match the contract code and reference exactly.
 | **Sweep** | Admin transfer of free vault funds subject to a 72-hour timelock. | [For maintainers](for-maintainers.md#the-sweep-mechanism) |
 | **Pull-payment balance** | Credited amount a contributor withdraws themselves. | [Contract reference](contract-reference.md#public-functions) |
 | **Fixed shares** | Basis-point split list summing to exactly 10,000 bps. | [Protocol mechanics](protocol-mechanics.md) |
+| **Dust sink** | Optional admin-configured address credited fixed-split rounding remainders. | [Protocol mechanics](protocol-mechanics.md#worked-example-fixed-splits-and-dust) |
 | **Vesting** | Linear schedule paid directly on claim; measured in ledger sequence numbers. | [For maintainers](for-maintainers.md#creating-vesting-schedules) |
 | **Oracle** | CI relay key that posts roots and triggers distributions. | [For maintainers](for-maintainers.md) |
 | **Admin** | Governance key for disputes, shares, vesting and sweeps. | [For maintainers](for-maintainers.md) |

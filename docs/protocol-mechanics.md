@@ -94,6 +94,20 @@ earlier `50/30/20` example with amount `9` credits `4`, `2` and `1` (dust `2` in
 the vault). Dust is never redistributed; distribute larger amounts or accept
 that the remainder accumulates in the vault.
 
+**Configurable dust sink.** The admin can call `set_dust_sink(Some(address))`
+(admin auth, emits `dust_sink_set`) to route future remainders to a treasury or
+reserve address. When a sink is set, `distribute_fixed` and
+`admin_distribute_fixed` credit the dust to the sink's **pull-payment**
+`Balance` — it is not pushed directly — and emit the same `fixed_distributed`
+event for the sink as for any recipient, so the sink withdraws it with
+`withdraw`. Because the dust becomes a credited balance, `get_total_credited`
+increases by the dust sent to the sink; `get_available_funds` therefore drops
+by the same amount until the sink withdraws. `set_dust_sink(None)` clears the
+sink and restores the original behaviour: dust stays uncredited in the vault as
+free funds (`get_total_credited` unchanged, sweepable via the 72h timelock). The
+vault's own address is rejected as a sink with `InvalidAmount` (12), and a
+distribution producing zero dust credits and emits nothing for the sink.
+
 ## Vesting math
 
 Vesting is linear in ledger sequence numbers, not timestamps:

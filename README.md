@@ -123,8 +123,8 @@ to `main`. A second workflow (`.github/workflows/malware-scan.yml`) runs
 **instance** storage; the instance TTL is bumped on *every* state-changing
 entry point, not just the admin-gated ones, because a lapsed instance is
 unreachable at all. `CycleData`, `CycleClaimed`, `CycleClaimedTotal`,
-`Balance`, `FixedShares`, `Vesting` and `SweepRequest` live in **persistent**
-storage; every write extends the entry TTL in the same call
+`Balance`, `FixedShares`, `DustSink`, `Vesting` and `SweepRequest` live in
+**persistent** storage; every write extends the entry TTL in the same call
 (`storage::bump_persistent`) — a missing `extend_ttl` is the classic Soroban bug
 where accounting silently expires.
 
@@ -145,6 +145,7 @@ line, so an admin sweep can never strand a claim the vault already owes. See
 | `credit_claim(contributor, cycle_id, amount, proof)` | contributor | Verifies the Merkle proof (at most `MAX_PROOF_LEN = 32` siblings) and credits the claimable balance. |
 | `withdraw(contributor)` | contributor | Pays out the claimable balance (checks-effects-interactions). |
 | `configure_fixed_shares(shares)` | admin | Sets the bps split list (must sum to 10_000). |
+| `set_dust_sink(sink)` | admin | Optionally routes fixed-split rounding dust to a sink address's pull-payment balance. |
 | `distribute_fixed(amount)` | oracle | Credits each recipient `amount * bps / 10_000`. |
 | `admin_distribute_fixed(amount)` | admin | Manual distribution; same body/events as `distribute_fixed`. |
 | `create_vesting(contributor, total, duration_ledgers)` | admin | Creates/re-creates a linear vesting schedule (preserves `claimed`). |

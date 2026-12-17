@@ -219,6 +219,15 @@ impl SplitStreamVault {
         fixed_split::configure_fixed_shares(&env, &shares)
     }
 
+    /// Configure (or clear) the optional dust sink for fixed-split rounding
+    /// remainders (admin-gated). When set, `distribute_fixed` and
+    /// `admin_distribute_fixed` credit the remainder to the sink's
+    /// pull-payment balance; when unset, dust stays in the vault as before.
+    /// Rejects the vault's own address with `InvalidAmount`.
+    pub fn set_dust_sink(env: Env, sink: Option<Address>) -> Result<(), SplitStreamError> {
+        fixed_split::set_dust_sink(&env, &sink)
+    }
+
     /// Distribute `amount` to fixed-share recipients (oracle-gated — the
     /// cycle-automated trigger).
     pub fn distribute_fixed(env: Env, amount: i128) -> Result<(), SplitStreamError> {

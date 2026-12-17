@@ -3,10 +3,10 @@
 //! Storage layout:
 //! - `Admin`, `Oracle`, `Token` live in **instance** storage and are small and
 //!   always-needed; their TTL is bumped on every admin-gated call.
-//! - `CycleData`, `CycleClaimed`, `Balance`, `FixedShares`, `Vesting` and
-//!   `SweepRequest` live in **persistent** storage and have their TTL extended
-//!   on every write — a missing `extend_ttl` here is a classic Soroban bug
-//!   (the entry expires and the accounting silently vanishes).
+//! - `CycleData`, `CycleClaimed`, `Balance`, `FixedShares`, `DustSink`,
+//!   `Vesting` and `SweepRequest` live in **persistent** storage and have their
+//!   TTL extended on every write — a missing `extend_ttl` here is a classic
+//!   Soroban bug (the entry expires and the accounting silently vanishes).
 //!
 //! `SweepRequest` is persistent rather than temporary (the storage-design
 //! sketch put it in temporary storage) because temporary entries have a
@@ -47,6 +47,9 @@ pub enum DataKey {
     Vesting(Address),
     /// Pending sweep request — persistent storage (see module docs).
     SweepRequest,
+    /// Optional dust sink address for fixed-split remainders — persistent
+    /// storage. Absent when no sink is configured.
+    DustSink,
 }
 
 /// TTL target for the contract instance and code, in ledgers (~1 year at 5s).
@@ -278,6 +281,26 @@ pub fn set_fixed_shares(env: &Env, shares: &Vec<(Address, u32)>) {
         .persistent()
         .set(&DataKey::FixedShares, shares);
     bump_persistent(env, &DataKey::FixedShares);
+}
+
+/// The admin-configured dust sink address, or `None` when unset.
+pub fn get_dust_sink(env: &Env) -> Option<Address> {
+    env.storage()
+        .persistent()
+        .get::<DataKey, Address>(&DataKey::DustSink)
+}
+
+/// Store the dust sink (extending the persistent TTL) or clear it by removing
+/// the entry when `None`.
+pub fn set_dust_sink(env: &Env, sink: &Option<Address>) {
+    let key = DataKey::DustSink;
+    match sink {
+        Some(address) => {
+            env.storage().persistent().set(&key, address);
+            bump_persistent(env, &key);
+        }
+        None => env.storage().persistent().remove(&key),
+    }
 }
 
 pub fn get_vesting(env: &Env, contributor: &Address) -> Option<VestingData> {

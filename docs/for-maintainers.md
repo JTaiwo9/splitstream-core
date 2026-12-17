@@ -51,6 +51,21 @@ Distributing 9 across 50/30/20 credits 4, 2 and 1 — 7 of the 9 — and the
 remaining 2 stay in the vault as reclaimable dust. Distribute amounts large
 enough that this is negligible.
 
+**Configuring a dust sink (optional):**
+
+```rust
+set_dust_sink(Some(treasury))   // admin auth — route remainders to treasury
+set_dust_sink(None)             // admin auth — restore vault-retained dust
+```
+
+When a sink is set, each distribution's rounding remainder is credited to the
+sink's pull-payment `Balance` (not transferred directly), with a
+`fixed_distributed` event for the sink. `get_total_credited()` therefore
+increases by the dust credited to the sink, and the sink withdraws it with
+`withdraw`. The vault's own address is rejected with `InvalidAmount` (12). With
+no sink configured, dust stays uncredited in the vault and is free funds for
+`execute_sweep`.
+
 Distribution credits pull-payment balances; it does not move tokens. Keep the
 vault funded with `deposit` so recipients can `withdraw`.
 
