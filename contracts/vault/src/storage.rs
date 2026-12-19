@@ -61,8 +61,8 @@ pub enum DataKey {
     MinDeposit,
     /// Pending admin for a two-step handover — persistent storage.
     PendingAdmin,
-    /// Optional fixed-split dust sink address — persistent storage.
-    DustSink,
+    /// Deposit pause switch for incident response — instance storage.
+    DepositsPaused,
 }
 
 /// TTL target for the contract instance and code, in ledgers (~1 year at 5s).
@@ -380,22 +380,19 @@ pub fn set_sweep_request(env: &Env, request: &SweepRequestData) {
     bump_persistent(env, &DataKey::SweepRequest);
 }
 
-/// The configured dust sink for fixed-split remainders, or `None` when unset.
-pub fn get_dust_sink(env: &Env) -> Option<Address> {
-    env.storage().persistent().get(&DataKey::DustSink)
+/// Whether new deposits are paused (incident switch); false until set.
+pub fn get_deposits_paused(env: &Env) -> bool {
+    env.storage()
+        .instance()
+        .get::<DataKey, bool>(&DataKey::DepositsPaused)
+        .unwrap_or(false)
 }
 
-/// Store (or clear) the dust sink; extends the entry TTL when written.
-pub fn set_dust_sink(env: &Env, sink: Option<&Address>) {
-    match sink {
-        Some(address) => {
-            env.storage().persistent().set(&DataKey::DustSink, address);
-            bump_persistent(env, &DataKey::DustSink);
-        }
-        None => {
-            env.storage().persistent().remove(&DataKey::DustSink);
-        }
-    }
+/// Set the deposit pause switch in instance storage.
+pub fn set_deposits_paused(env: &Env, paused: bool) {
+    env.storage()
+        .instance()
+        .set(&DataKey::DepositsPaused, &paused);
 }
 
 /// Configured sweep timelock in seconds. Defaults to `SWEEP_TIMELOCK_SECS`
